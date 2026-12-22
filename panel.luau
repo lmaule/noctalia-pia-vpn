@@ -32,6 +32,7 @@ local latency = {}                 -- region cli name -> ms, from the daemon's o
 local latencyLoading = false
 local latencyAt = 0                -- when latency was last asked for (ms)
 local expandedCountries = {}       -- country name -> unfolded in the Locations list
+local collapsedMatches = {}        -- countries folded for this search only
 local overrides = {}               -- setting -> value, optimistic until the daemon agrees
 
 local PROTOCOLS = { "wireguard", "openvpn" }
@@ -465,7 +466,11 @@ local function countryRow(country, ids, status, open)
                   paddingH = 8, paddingV = 6, radius = 10, opacity = dim and 0.45 or 1,
                   fill = (holdsCurrent and not open) and "primary/0.10" or (open and "surface_container" or nil),
                   onClick = function()
-                    expandedCountries[country] = not open
+                    if shared.trim(query) == "" then
+                      expandedCountries[country] = not open
+                    else
+                      collapsedMatches[country] = open
+                    end
                     render()
                   end }, {
     ui.glyph({ name = "world", size = 16, color = holdsCurrent and "primary" or "on_surface_variant" }),
@@ -552,8 +557,9 @@ local function locationsTab(status)
     if #ids == 1 then
       if #hits == 1 then table.insert(rows, regionRow(ids[1], status, false)) end
     elseif #hits > 0 then
-      -- A search opens every country it finds something in.
-      local open = q ~= "" or expandedCountries[country] == true
+      -- Open matches by default without changing the unfiltered list.
+      local open = expandedCountries[country] == true
+      if q ~= "" then open = not collapsedMatches[country] end
       table.insert(rows, countryRow(country, ids, status, open))
       if open then
         for _, id in ipairs(hits) do
@@ -591,11 +597,17 @@ local function locationsTab(status)
       -- Focused when the tab opens; clearing swaps in a fresh, empty box.
       ui.input({ key = `search_{searchGen}`, value = query, placeholder = tr("locations.search"),
                  focus = true, flexGrow = 1,
-                 onChange = function(v) query = v; render() end }),
+                 onChange = function(v)
+                   if query == v then return end
+                   query = v
+                   collapsedMatches = {}
+                   render()
+                 end }),
       query ~= "" and ui.button({ key = "search_clear", glyph = "x", variant = "ghost", controlSize = "sm",
                                   tooltip = tr("action.clear_search"),
                                   onClick = function()
                                     query = ""
+                                    collapsedMatches = {}
                                     searchGen += 1
                                     render()
                                   end }) or nothing(),
